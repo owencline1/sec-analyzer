@@ -20,7 +20,17 @@ For a given ticker, it:
 
 ## Example Output
 
-Running `python analyze.py PLTR` produces a report saved to `reports/PLTR_YYYY-MM-DD.md` covering:
+Running `python analyze.py PLTR` produces a report saved to `reports/PLTR_2026-05-18_14-30-00.md` (ticker + date + time, so every run creates a new file). Here's a real excerpt from a standard-depth PLTR run:
+
+---
+
+> **Executive Summary**
+>
+> Palantir has executed one of the more striking financial turnarounds visible in this filing set, moving from deep operating losses in 2022 to $1.18 billion in quarterly revenue and $477 million in net income by Q3 2025, with operating cash flow running at nearly $1.4 billion on a nine-month basis. The company's AI Platform (AIP) appears to be driving genuine demand acceleration — revenue growth has re-rated from roughly 17% in late 2023 to 63% by Q3 2025 and 85% by Q1 2026 — but this trajectory now rests on an increasingly concentrated dependency on U.S. government spending at a moment when that spending is explicitly flagged as under political pressure. The gap between exceptional near-term execution and the structural fragility of the customer base is the central tension investors must resolve.
+
+---
+
+Each report covers:
 
 - **Executive Summary** — the single most important thing to know right now
 - **Financial Trajectory** — revenue, margins, and cash flow trends with exact numbers

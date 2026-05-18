@@ -43,8 +43,10 @@ def save_report(
     filings: list[dict],
 ) -> Path:
     REPORTS_DIR.mkdir(exist_ok=True)
-    date_str = datetime.now().strftime("%Y-%m-%d")
-    path = REPORTS_DIR / f"{ticker}_{date_str}.md"
+    now = datetime.now()
+    date_str = now.strftime("%Y-%m-%d")
+    timestamp = now.strftime("%Y-%m-%d_%H-%M-%S")
+    path = REPORTS_DIR / f"{ticker}_{timestamp}.md"
 
     filing_lines = "\n".join(
         f"- {f['form']} ({f['date']})"
