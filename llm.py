@@ -4,21 +4,26 @@ No display, no I/O. Returns strings and dicts so a web backend
 can import this directly.
 
 Architecture:
-  - One analyze_document() call per filing (run in parallel by the caller)
-  - One synthesize() call at the end to produce the final report
+  - One analyze_document() call per filing (Haiku, parallel, prompt-cached system prompt)
+  - One synthesize() call at the end to produce the final report (Sonnet)
 """
 
+import time
 import anthropic
 from concurrent.futures import ThreadPoolExecutor
+from rich.console import Console
 
-client = anthropic.Anthropic()
-MODEL = "claude-sonnet-4-6"
+console = Console()
+client = anthropic.Anthropic(max_retries=2)
+DOCUMENT_MODEL = "claude-haiku-4-5"    # cheap extraction pass — one call per filing
+SYNTHESIS_MODEL = "claude-sonnet-4-6"  # reasoning pass — one call total
 
 
 def analyze_document(filing: dict) -> dict:
     """
     Run one Claude call on a single filing.
     Returns the original filing dict plus an 'analysis' key.
+    Retries up to 4 times on rate limit errors with increasing waits.
     """
     if filing.get("error"):
         return {**filing, "analysis": f"[Download failed: {filing['error']}]"}
@@ -32,48 +37,59 @@ def analyze_document(filing: dict) -> dict:
         if filing.get("truncated") else ""
     )
 
-    prompt = f"""Analyze this {filing['form']} SEC filing dated {filing['date']}.{truncation_note}
-
-Provide a structured analysis with these sections:
-
-**Financial Highlights**
-Key revenue, profit, margin, and cash flow figures. Use exact numbers where available.
-
-**Risk Factors**
-Notable risks mentioned. Flag anything that appears new, removed, or intensified compared to what a prior filing might have said.
-
-**Management Tone**
-Is management confident, cautious, or defensive? Quote specific language that reveals tone.
-
-**Forward Guidance**
-Any forward-looking statements, targets, or guidance given.
-
-**Red Flags**
-Anything concerning: write-downs, restatements, auditor notes, liquidity warnings, unusual items.
-
-**Positive Signals**
-Credible growth drivers, margin expansion, competitive wins, or other strengths cited.
-
-Be specific. Cite numbers. Keep each section to 3-5 bullet points.
-
---- FILING TEXT ---
-{filing['text']}"""
-
-    msg = client.messages.create(
-        model=MODEL,
-        max_tokens=1500,
-        system=(
-            "You are a financial analyst specializing in SEC filings. "
-            "Extract key information precisely and flag anything unusual. "
-            "Be factual and specific — cite numbers, quote management language, note changes."
-        ),
-        messages=[{"role": "user", "content": prompt}],
+    user_content = (
+        f"Analyze this {filing['form']} SEC filing dated {filing['date']}.{truncation_note}\n\n"
+        f"--- FILING TEXT ---\n{filing['text']}"
     )
-    return {**filing, "analysis": msg.content[0].text.strip()}
+
+    for attempt in range(5):
+        try:
+            msg = client.messages.create(
+                model=DOCUMENT_MODEL,
+                max_tokens=1500,
+                system=[
+                    {
+                        "type": "text",
+                        "text": (
+                            "You are a financial analyst specializing in SEC filings. "
+                            "Extract key information precisely and flag anything unusual. "
+                            "Be factual and specific — cite numbers, quote management language, note changes.\n\n"
+                            "For every filing, provide a structured analysis with these sections:\n\n"
+                            "**Financial Highlights**\n"
+                            "Key revenue, profit, margin, and cash flow figures. Use exact numbers where available.\n\n"
+                            "**Risk Factors**\n"
+                            "Notable risks mentioned. Flag anything that appears new, removed, or intensified compared to what a prior filing might have said.\n\n"
+                            "**Management Tone**\n"
+                            "Is management confident, cautious, or defensive? Quote specific language that reveals tone.\n\n"
+                            "**Forward Guidance**\n"
+                            "Any forward-looking statements, targets, or guidance given.\n\n"
+                            "**Red Flags**\n"
+                            "Anything concerning: write-downs, restatements, auditor notes, liquidity warnings, unusual items.\n\n"
+                            "**Positive Signals**\n"
+                            "Credible growth drivers, margin expansion, competitive wins, or other strengths cited.\n\n"
+                            "Be specific. Cite numbers. Keep each section to 3-5 bullet points."
+                        ),
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ],
+                messages=[{"role": "user", "content": user_content}],
+            )
+            return {**filing, "analysis": msg.content[0].text.strip()}
+        except anthropic.RateLimitError:
+            if attempt == 4:
+                return {**filing, "analysis": "[Rate limit exceeded after 5 attempts. Try --depth quick or wait a minute and retry.]"}
+            wait = 30 * (attempt + 1)  # 30s, 60s, 90s, 120s
+            console.print(f"  [yellow]Rate limit hit — waiting {wait}s before retry {attempt + 2}/5…[/yellow]")
+            time.sleep(wait)
+        except Exception as exc:
+            return {**filing, "analysis": f"[Analysis failed: {exc}]"}
 
 
 def analyze_all_documents(filings: list[dict]) -> list[dict]:
-    """Dispatch one Claude call per filing, all running in parallel."""
+    """
+    Dispatch one Claude call per filing in parallel (tier 2+).
+    Falls back gracefully via per-call retry if a rate limit is hit.
+    """
     with ThreadPoolExecutor(max_workers=6) as executor:
         return list(executor.map(analyze_document, filings))
 
@@ -131,8 +147,8 @@ Identify the single biggest risk and the single biggest opportunity.
 Do not give investment advice."""
 
     msg = client.messages.create(
-        model=MODEL,
-        max_tokens=2500,
+        model=SYNTHESIS_MODEL,
+        max_tokens=8000,
         system=(
             "You are a senior financial analyst writing an institutional research report. "
             "Be direct, specific, and willing to call out problems clearly. "

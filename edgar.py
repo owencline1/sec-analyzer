@@ -54,11 +54,16 @@ def get_filings_metadata(cik: str, depth: str) -> list[dict]:
 
     counts = {k: 0 for k in limits}
     filings = []
+    total_cap = sum(limits.values())  # hard ceiling matching DEPTH_CONFIG totals
 
     for form, date, acc, doc in zip(forms, dates, accessions, primary_docs):
-        if form not in limits:
+        if len(filings) >= total_cap:
+            break
+        if form not in limits:          # exact match only — skips 8-K/A, 10-K/A, etc.
             continue
         if counts[form] >= limits[form]:
+            continue
+        if not doc:                     # skip filings with no primary document
             continue
         counts[form] += 1
         filings.append({
