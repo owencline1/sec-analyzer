@@ -18,20 +18,54 @@ For a given ticker, it:
 
 ---
 
+## Example Output
+
+Running `python analyze.py PLTR` produces a report saved to `reports/PLTR_YYYY-MM-DD.md` covering:
+
+- **Executive Summary** — the single most important thing to know right now
+- **Financial Trajectory** — revenue, margins, and cash flow trends with exact numbers
+- **Risk Evolution** — which risks are new, recurring, or gone
+- **Management Credibility** — has management delivered on what they promised?
+- **Red Flags** — the most concerning signals, ranked by severity
+- **Positive Signals** — credible strengths that appear across multiple filings
+- **Overall Assessment** — a frank view of where the company is headed
+
+---
+
 ## Depth Presets
 
-| Flag | 10-Ks | 10-Qs | 8-Ks | Best for |
-|------|-------|-------|------|----------|
-| `--depth quick` | 1 | 4 | 5 | Fast snapshot of current state |
-| `--depth standard` | 2 | 4 | 10 | Default — good balance |
-| `--depth deep` | 5 | 8 | 20 | Slow-moving sectors, long-arc analysis |
+| Flag | 10-Ks | 10-Qs | 8-Ks | Total filings | Typical runtime |
+|------|-------|-------|------|---------------|-----------------|
+| `--depth quick` | 1 | 4 | 5 | 10 | ~1-2 min |
+| `--depth standard` | 2 | 4 | 10 | 16 | ~2-3 min |
+| `--depth deep` | 5 | 8 | 20 | 33 | ~3-6 min |
 
 ---
 
 ## Prerequisites
 
-- Python 3.10 or higher
-- An [Anthropic API key](https://console.anthropic.com)
+### 1. Python 3.10 or higher
+
+Check if you have it:
+```powershell
+python --version
+```
+
+If you see `Python 3.10.x` or higher, you're good. If not, download it from [python.org](https://www.python.org/downloads/). During installation on Windows, check the box that says **"Add Python to PATH"**.
+
+### 2. An Anthropic API Key (Tier 2 required)
+
+This tool runs one Claude API call per filing simultaneously. To do that without hitting rate limits, you need a **Tier 2 Anthropic API account**.
+
+**How to get one:**
+
+1. Go to [console.anthropic.com](https://console.anthropic.com) and create an account
+2. Add a payment method under **Billing**
+3. Make a one-time purchase of at least **$40 in credits** — this automatically upgrades your account to Tier 2, which raises your rate limit high enough for parallel analysis
+4. Go to **API Keys** and click **Create Key**
+5. Copy the key — you won't be able to see it again
+
+> **Why Tier 2?** The default Tier 1 account allows 30,000 tokens per minute. A standard-depth run sends 16 API calls at once, which exceeds that limit and causes errors. Tier 2 raises the limit enough to handle parallel calls without issue. The $40 minimum is a one-time credit purchase, not a subscription — it rolls over and is only spent when you actually use the API.
 
 ---
 
@@ -48,9 +82,11 @@ cd sec-analyzer
 pip install -r requirements.txt
 ```
 
+> If `pip` doesn't work, try `pip3 install -r requirements.txt`
+
 **3. Set your API key**
 
-PowerShell:
+PowerShell (Windows):
 ```powershell
 $env:ANTHROPIC_API_KEY = "your-key-here"
 ```
@@ -60,18 +96,20 @@ macOS / Linux:
 export ANTHROPIC_API_KEY="your-key-here"
 ```
 
+> Note: this only lasts for the current terminal session. To make it permanent on Windows, search for "Environment Variables" in the Start menu and add it there.
+
 ---
 
 ## Usage
 
 ```bash
-# Standard analysis (2 x 10-K, 4 x 10-Q, 10 x 8-K)
+# Standard analysis (2 x 10-K, 4 x 10-Q, 10 x 8-K) — good default
 python analyze.py AAPL
 
-# Quick snapshot
+# Quick snapshot — fastest, good for a first look
 python analyze.py NVDA --depth quick
 
-# 5-year deep dive
+# Deep dive — best for slow-moving sectors or long-arc analysis
 python analyze.py GS --depth deep
 ```
 
@@ -93,17 +131,19 @@ Fetch filing list (based on depth preset)
     ▼
 Download all documents in parallel ──► [filing 1] [filing 2] [filing 3] ...
     │                                        │           │           │
-    │                                   Claude call  Claude call  Claude call  (parallel)
+    │                                  Haiku call   Haiku call   Haiku call  (parallel)
     │                                        │           │           │
     ▼                                        ▼           ▼           ▼
 Collect all analyses ◄──────────────────────────────────────────────
     │
     ▼
-Synthesis Claude call (reads all analyses, writes final report)
+Sonnet synthesis call (reads all analyses, writes final report)
     │
     ▼
 Display in terminal + save to reports/
 ```
+
+Each filing is analyzed by Claude Haiku (fast, cheap extraction). The final report is written by Claude Sonnet (stronger reasoning across all documents).
 
 ---
 
